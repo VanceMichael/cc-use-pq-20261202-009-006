@@ -15,6 +15,7 @@ export const samplePolicy: Policy = {
     {language:'zh',use:'reading-room',region:'Local',starts:140,ends:300},
     {language:'en',use:'public-catalog',region:'Local',starts:160,ends:250},
   ],
+  pools:[],
   actors:people.map(([id,role,affiliation])=>({
     id,role,affiliation,languages:role==='reviewer'?['zh','en']:[],
     categories:role==='reviewer'?['novel','short']:[],load:role==='reviewer'?2:0,

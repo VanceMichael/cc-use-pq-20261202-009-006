@@ -73,12 +73,20 @@ export function announce(state: Desk, by: string, data: Inputs) {
   const decision = award(state, id(data.decision, 'decision'));
   rule(!state.announcements.some(row => row.id === idValue || row.decision === decision.id),
     'announcement-frozen', '此决议已发布', 409);
+  rule(state.pools.length === 0 || state.finals.some(row => row.decision === decision.id),
+    'award-not-finalized', '专题奖结果尚未签定，不能公开名单', 409);
   const selected = decision.rows.filter(row => row.result === 'selected').map(row => ({
     work: row.work, version: row.version, title: version(state, row.work, row.version).title, category: row.category,
   }));
-  const body = { id: idValue, decision: decision.id, at: state.now, selected };
+  const finalAward = state.finals.find(row => row.decision === decision.id);
+  const prizes = (finalAward?.placements ?? []).map(row => ({
+    work: row.work, version: row.version, pool: row.pool, position: row.position,
+    title: version(state, row.work, row.version).title,
+  })).sort((a, b) => sorted(a.pool, b.pool) || a.position - b.position || sorted(a.work, b.work));
+  const body = { id: idValue, decision: decision.id, at: state.now, selected, prizes };
   const row = { ...body, digest: fingerprint(body) };
   state.announcements.push(row);
-  event(state, by, 'announcement-published', { id: idValue, decision: decision.id });
+  event(state, by, 'announcement-published', { id: idValue, decision: decision.id,
+    prizes: prizes.map(item => ({ work: item.work, pool: item.pool })) });
   return row;
 }

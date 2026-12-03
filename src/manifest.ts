@@ -2,6 +2,7 @@ import { actor, award, rule, sorted, version } from './model.js';
 import type { Desk } from './model.js';
 import { coverageAt } from './rights.js';
 import { fingerprint } from './digest.js';
+import { poolDemand } from './pools.js';
 
 export function publicationCheck(state: Desk, by: string, name: string) {
   actor(state, by, 'editor');
@@ -14,6 +15,10 @@ export function publicationCheck(state: Desk, by: string, name: string) {
     const related=state.deposits.filter(item=>item.decision===name&&item.work===row.work&&item.version===row.version);
     const rights=coverageAt(state,row.work,row.version,state.now,true);
     const complete=rights.complete;
+    const poolGaps=related.filter(item=>item.pool).map(item=>{
+      const scoped=coverageAt(state,item.work,item.version,state.now,true,poolDemand(state,item.pool!));
+      return { pool: item.pool!, complete: scoped.complete, gaps: scoped.gaps };
+    });
     const standing=related.filter(item=>item.status==='accepted');
     const earlier=related.filter(item=>item.status==='recalled');
     const offered=related.filter(item=>item.status==='offered');
@@ -23,15 +28,15 @@ export function publicationCheck(state: Desk, by: string, name: string) {
     let status:'lapsed'|'blocked'|'awaiting-offer'|'awaiting-acceptance'|'deliverable'|'withdrawal-unconfirmed';
     if (pending.length) status='withdrawal-unconfirmed';
     else if(pastAll) status='lapsed';
-    else if(!complete) status='blocked';
+    else if(!complete || poolGaps.some(item=>!item.complete)) status='blocked';
     else if(standing.length) status='deliverable';
     else if(offered.length) status='awaiting-acceptance';
     else status='awaiting-offer';
     return {
       work:row.work,version:row.version,title:submitted.title,category:row.category,language:submitted.language,
-      status,grants:rights.grantIds,gaps:rights.gaps,
-      accepted:standing.map(item=>item.id).sort(sorted),
-      offers:offered.map(item=>item.id).sort(sorted),
+      status,grants:rights.grantIds,gaps:rights.gaps,poolGaps,
+      accepted:standing.map(item=>({id:item.id,pool:item.pool??null})).sort((a,b)=>sorted(a.id,b.id)),
+      offers:offered.map(item=>({id:item.id,pool:item.pool??null})).sort((a,b)=>sorted(a.id,b.id)),
       recalls:earlier.map(item=>item.id).sort(sorted),
     };
   });
@@ -64,7 +69,8 @@ export function custodyManifest(state: Desk, by: string, from: number, to: numbe
     const activity=history.filter(line=>line.at>=from&&line.at<to)
       .map(({at,type,number})=>({at,type,number}));
     if(!activity.length&&item.status!=='accepted') return [];
-    const verified=coverageAt(state,item.work,item.version,state.now,true);
+    const verified=coverageAt(state,item.work,item.version,state.now,true,
+      item.pool ? poolDemand(state,item.pool) : undefined);
     const receipt=history.find(line=>line.type==='deposit-accepted')?.data??null;
     return [{id:item.id,work:item.work,version:item.version,title:work.title,
       decision:decision.id,decisionHash:decision.digest,checksum:item.checksum,activity,receipt,

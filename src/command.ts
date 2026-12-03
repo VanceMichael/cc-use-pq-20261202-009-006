@@ -11,6 +11,8 @@ import { accept, offer } from './deposits.js';
 import { raiseConcern, concludeConcern } from './incidents.js';
 import { applyAllocation } from './allocation.js';
 import { acknowledgeRecall } from './transfer.js';
+import { applyPool, closePool, confirmAward, declineAward, finalizeAwards, openPool,
+  proposeAwards, verifyPool, withdrawApplication } from './pools.js';
 
 export interface Command {
   action: string;
@@ -41,7 +43,10 @@ function readInbox(state: Desk, by: string, data: Inputs) {
 type Handler = (state: Desk, actor: string, data: Inputs, secret: string) => unknown;
 const actions: Record<string, Handler> = {
   submit, withdraw, fillPanel, cast, recuse, freeze, announce,
-  registerGrant, revokeGrant, offer, accept, acknowledgeRecall, applyAllocation, raiseConcern, concludeConcern, acknowledge: readInbox,
+  registerGrant, revokeGrant, offer, accept, acknowledgeRecall, applyAllocation, raiseConcern, concludeConcern,
+  openPool, closePool, applyPool, withdrawApplication, verifyPool,
+  proposeAwards, confirmAward, declineAward, finalizeAwards,
+  acknowledge: readInbox,
   tick(state, by, data) {
     actor(state, by, 'editor');
     restrict(data, [], 'tick');

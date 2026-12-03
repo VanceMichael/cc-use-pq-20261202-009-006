@@ -1,5 +1,5 @@
 import { categories, languages, roles, rule, sorted, timeLimit, uses } from './model.js';
-import type { Actor, Policy, Requirement } from './model.js';
+import type { Actor, Policy, PoolConfig, Requirement } from './model.js';
 
 export type Inputs = Record<string, unknown>;
 
@@ -65,6 +65,28 @@ export function checksum(raw: unknown, label: string) {
   return value;
 }
 
+export function rank(raw: unknown, label: string, to = timeLimit) {
+  return integer(raw, label, 1, Math.max(1, to));
+}
+
+export function poolConfig(raw: unknown, label: string): PoolConfig {
+  const input = object(raw, label);
+  restrict(input, ['id', 'quota', 'categories', 'demand'], label);
+  const categoriesField = unique(list(input.categories, label + '.categories', 1, categories.length,
+    (value, path) => enumeration(value, categories, path)), '体裁', value => value);
+  const demand = unique(list(input.demand, label + '.demand', 1, 40, (row, path) => {
+    const value = object(row, path);
+    restrict(value, ['language', 'use', 'region', 'starts', 'ends'], path);
+    return requirement(value);
+  }), '馆藏用途', value => [value.language, value.use, value.region, value.starts, value.ends].join('/'));
+  return {
+    id: id(input.id, label + '.id'),
+    quota: integer(input.quota, label + '.quota', 1, 100),
+    categories: categoriesField,
+    demand,
+  };
+}
+
 export function requirement(data: Inputs): Requirement {
   const starts = integer(data.starts, 'starts', 0, timeLimit - 1);
   return {
@@ -94,7 +116,7 @@ function actor(raw: unknown, label: string): Actor {
 export function policy(raw: unknown): Policy {
   const input = object(raw, 'policy');
   restrict(input, ['id', 'intakeUntil', 'reviewUntil', 'decisionUntil', 'panelSize',
-    'minimumScores', 'qualifyingScore', 'criteria', 'slots', 'demand', 'actors'], 'policy');
+    'minimumScores', 'qualifyingScore', 'criteria', 'slots', 'demand', 'pools', 'actors'], 'policy');
   const intakeUntil = integer(input.intakeUntil, 'intakeUntil', 1, timeLimit - 2);
   const reviewUntil = integer(input.reviewUntil, 'reviewUntil', intakeUntil + 1, timeLimit - 1);
   const decisionUntil = integer(input.decisionUntil, 'decisionUntil', reviewUntil + 1);
@@ -120,10 +142,12 @@ export function policy(raw: unknown): Policy {
   for (const role of roles) {
     rule(actors.some(value => value.role === role), 'missing-role', '缺少 ' + role + ' 角色', 400);
   }
+  const pools = unique(list(input.pools ?? [], 'pools', 0, 20,
+    (row, path) => poolConfig(row, path)), '奖池', value => value.id);
   return {
     id: id(input.id, 'policy.id'), intakeUntil, reviewUntil, decisionUntil,panelSize,minimumScores,
     qualifyingScore: integer(input.qualifyingScore, 'qualifyingScore', 0, 100),
-    criteria,slots,demand,actors,
+    criteria,slots,demand,pools,actors,
   };
 }
 

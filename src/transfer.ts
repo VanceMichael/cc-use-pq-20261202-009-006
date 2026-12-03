@@ -1,9 +1,10 @@
 import { actor, award, categories, event, languages, notify, rule, version } from './model.js';
-import type { Deposit, Desk, Grant } from './model.js';
+import type { Deposit, Desk, Grant, Requirement } from './model.js';
 import { checksum, enumeration, id, ids, integer, list, object, requirement, restrict, string } from './input.js';
 import type { Inputs } from './input.js';
 import { fingerprint } from './digest.js';
 import { cover, coverageAt } from './rights.js';
+import { awardForWork, poolDemand } from './pools.js';
 
 function find(state: Desk, name: string) {
   const row = state.deposits.find(item => item.id === name);
@@ -30,7 +31,8 @@ export function custodyView(state: Desk, by: string, name: string) {
   const manuscript = version(state, row.work, row.version);
   const timeline = auditRows(state, row);
   const acknowledgement = timeline.findLast(line => line.type === 'deposit-withdrawal-confirmed') ?? null;
-  const access = coverageAt(state, row.work, row.version, state.now, true);
+  const access = coverageAt(state, row.work, row.version, state.now, true,
+    row.pool ? poolDemand(state, row.pool) : undefined);
   return {
     at: state.now, title: manuscript.title, language: manuscript.language,
     deposit: row, events: timeline,
@@ -66,12 +68,16 @@ export function proof(state: Desk, by: string, name: string) {
   rule(accepted && row.acceptedAt !== undefined, 'missing-acceptance', '尚无馆藏签收回执', 409);
   const decision = award(state, row.decision);
   const rank = decision.rows.find(r => r.work === row.work && r.version === row.version);
-  rule(rank?.result === 'selected', 'invalid-history', '找不到当时已签定的入选记录', 500);
+  const hasPoolAward = row.pool !== undefined && awardForWork(state, row.work, row.pool) !== undefined;
+  rule(rank?.result === 'selected' || hasPoolAward,
+    'invalid-history', '找不到当时已签定的入选或获奖记录', 500);
   const work = version(state, row.work, row.version);
+  const awardDemand = row.pool ? poolDemand(state, row.pool) : undefined;
   const permit = {
     decision: decision.id, decisionHash: decision.digest, work: work.id, version: work.version,
     title: work.title, category: work.category, language: work.language,
     authors: work.authors, demand: state.policy.demand,
+    ...(row.pool ? { pool: row.pool, awardDemand } : {}),
   };
   const receipt = object(accepted.data, 'archived receipt');
   const grantIds = receipt.grantIds;
@@ -85,8 +91,27 @@ export function proof(state: Desk, by: string, name: string) {
 }
 
 function permitFields(input: Inputs) {
-  restrict(input, ['decision','decisionHash','work','version','title','category','language','authors','demand'],
+  restrict(input, ['decision','decisionHash','work','version','title','category','language','authors','demand',
+    'pool','awardDemand'],
     'permit');
+  const demand = list(input.demand, 'permit.demand', 1, 40, (raw, path) => {
+    const scope = object(raw, path);
+    restrict(scope, ['language','use','region','starts','ends'], path);
+    return requirement(scope);
+  });
+  let pool: string | undefined;
+  let awardDemand: Requirement[] | undefined;
+  if (input.pool !== undefined) {
+    pool = id(input.pool, 'permit.pool');
+    rule(input.awardDemand !== undefined, 'invalid-package', '奖池入藏须附带该奖池用途范围', 400);
+    awardDemand = list(input.awardDemand, 'permit.awardDemand', 1, 40, (raw, path) => {
+      const scope = object(raw, path);
+      restrict(scope, ['language','use','region','starts','ends'], path);
+      return requirement(scope);
+    });
+  } else {
+    rule(input.awardDemand === undefined, 'invalid-package', '普通入藏不得携带奖池用途', 400);
+  }
   return {
     decision: id(input.decision, 'permit.decision'),
     decisionHash: checksum(input.decisionHash, 'permit.decisionHash'),
@@ -96,11 +121,7 @@ function permitFields(input: Inputs) {
     category: enumeration(input.category, categories, 'permit.category'),
     language: enumeration(input.language, languages, 'permit.language'),
     authors: ids(input.authors, 'permit.authors', 1, 12),
-    demand: list(input.demand, 'permit.demand', 1, 40, (raw, path) => {
-      const scope = object(raw, path);
-      restrict(scope, ['language','use','region','starts','ends'], path);
-      return requirement(scope);
-    }),
+    demand, pool, awardDemand,
   };
 }
 
@@ -137,9 +158,10 @@ function verifyGrants(raw: unknown, ids: string[], work: ReturnType<typeof permi
     ids.every(key => actual.has(key)) && rows.every(row => row.work === work.work &&
       row.version === work.version && work.authors.includes(row.author) && row.at <= at);
   const gaps = [];
+  const scopes = work.awardDemand ?? work.demand;
   for (const author of work.authors) {
     const grants = rows.filter(item => item.author === author);
-    for (const scope of work.demand) {
+    for (const scope of scopes) {
       for (const range of cover(grants, scope, at).missing) {
         gaps.push({ author, language: scope.language, use: scope.use, region: scope.region, ...range });
       }

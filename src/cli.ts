@@ -6,6 +6,7 @@ import { installation, readDocument } from './settings.js';
 import { Store } from './store.js';
 import { verifyPackage, proof } from './transfer.js';
 import { custodyManifest, publicationCheck } from './manifest.js';
+import { poolBoard } from './pools.js';
 
 interface Entry {
   line: number;
@@ -85,6 +86,7 @@ function help(args: string[]) {
     'replay EDITOR REVISION               重放指定操作版本',
     'compare EDITOR BEFORE AFTER          核对两个操作版本的业务变化',
     'handoff EDITOR DECISION              查看入选稿件的交接进度',
+    'pools EDITOR                         查看专题奖池、申报核验与占位看板',
     'proof RECEIVER DEPOSIT               导出历史入藏凭单',
     'manifest LIBRARY FROM TO             输出馆藏对账记录',
   ].join('\n'));
@@ -103,6 +105,9 @@ function queries(store: Store, verb: string, args: string[]) {
     case 'handoff':
       count(args, 2);
       return publicationCheck(store.snapshot(), by, id(args[1], 'decision'));
+    case 'pools':
+      count(args, 1);
+      return poolBoard(store.snapshot(), by);
     case 'proof':
       count(args, 2);
       return proof(store.snapshot(), by, id(args[1], 'deposit'));
@@ -135,7 +140,7 @@ export function run(args: string[]) {
     finally { store.close(); }
     return 0;
   }
-  rule(['replay', 'compare', 'handoff', 'proof', 'manifest'].includes(verb),
+  rule(['replay', 'compare', 'handoff', 'pools', 'proof', 'manifest'].includes(verb),
     'unknown-command', '未知命令，请用 help 查询', 400);
   const store = localStore();
   try { output(queries(store, verb, values)); }

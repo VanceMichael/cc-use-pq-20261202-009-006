@@ -1,9 +1,10 @@
 import { actor, award, latest, panelFor, rule, version } from './model.js';
-import type { Desk, InboxItem } from './model.js';
+import type { Desk } from './model.js';
 import { available, coverage, eligible, findAssignment, loads } from './panels.js';
 import { currentWorks } from './intake.js';
 import { coverageAt } from './rights.js';
 import { ranking } from './awards.js';
+import { authorAwards } from './pools.js';
 
 export function assignmentView(state: Desk, reviewer: string, alias: string) {
   const { item, work } = findAssignment(state, reviewer, alias);
@@ -35,6 +36,7 @@ export function authorView(state: Desk, by: string, id: string) {
     decision: state.decisions[0]?.rows.find(row => row.work === id) ?? null,
     grants: state.grants.filter(row => row.author === by && row.work === id),
     authorizations: coverageAt(state, work.id, work.version, state.now),
+    awards: authorAwards(state, id),
   }))[0];
 }
 

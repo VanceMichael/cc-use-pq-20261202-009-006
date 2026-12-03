@@ -2,6 +2,7 @@ import { actor, event, notify, rule, sorted, version } from './model.js';
 import type { Desk, Grant, Requirement } from './model.js';
 import { id, integer, requirement, restrict, string } from './input.js';
 import type { Inputs } from './input.js';
+import { poolDemand } from './pools.js';
 
 interface Interval { starts: number; ends: number }
 
@@ -27,13 +28,15 @@ export function cover(grants: Grant[], need: Requirement, when: number) {
   return { missing, used };
 }
 
-export function coverageAt(state: Desk, work: string, revision: number, when: number, remaining = false) {
+export function coverageAt(state: Desk, work: string, revision: number, when: number,
+  remaining = false, demandOverride?: Requirement[]) {
   const manuscript = version(state, work, revision);
   const grants = state.grants.filter(row => row.work === work && row.version === revision);
+  const demand = demandOverride ?? state.policy.demand;
   const all = [];
   const used = new Set<string>();
   for (const author of manuscript.authors) {
-    for (const entry of state.policy.demand) {
+    for (const entry of demand) {
       if (remaining && entry.ends <= when) continue;
       const need = remaining ? { ...entry, starts: Math.max(entry.starts, when) } : entry;
       const result = cover(grants.filter(g => g.author === author), need, when);
@@ -74,7 +77,10 @@ export function revokeGrant(state: Desk, by: string, data: Inputs) {
   for (const deposit of state.deposits) {
     if (deposit.work !== row.work || deposit.version !== row.version ||
         (deposit.status !== 'offered' && deposit.status !== 'accepted')) continue;
-    if (next.complete) continue;
+    const scoped = deposit.pool
+      ? coverageAt(state, deposit.work, deposit.version, state.now, true, poolDemand(state, deposit.pool))
+      : next;
+    if (scoped.complete) continue;
     deposit.status = deposit.status === 'accepted' ? 'recalled' : 'blocked';
     deposit.changedAt = state.now;
     deposit.reason = reason;

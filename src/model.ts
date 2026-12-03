@@ -14,6 +14,69 @@ export interface Actor {
   load: number;
 }
 
+export interface PoolConfig {
+  id: string;
+  quota: number;
+  categories: Category[];
+  demand: Requirement[];
+}
+
+export type PoolStatus = 'open' | 'closed';
+
+export interface PrizePool extends PoolConfig {
+  status: PoolStatus;
+  openedAt: number;
+  closedAt?: number;
+}
+
+export interface PoolApplication {
+  work: string;
+  pool: string;
+  rank: number;
+  at: number;
+  withdrawnAt?: number;
+}
+
+export interface PoolVerification {
+  work: string;
+  pool: string;
+  editor: string;
+  eligible: boolean;
+  note: string;
+  at: number;
+}
+
+export type PlacementState =
+  | 'proposed' | 'confirmed' | 'declined' | 'exited' | 'superseded' | 'finalized';
+
+export interface Placement {
+  work: string;
+  version: number;
+  pool: string;
+  position: number;
+  preference: number;
+  round: number;
+  status: PlacementState;
+  at: number;
+  respondedAt?: number;
+  reason?: string;
+}
+
+export interface FinalPlacement {
+  work: string;
+  version: number;
+  pool: string;
+  position: number;
+}
+
+export interface FinalAward {
+  id: string;
+  decision: string;
+  at: number;
+  placements: FinalPlacement[];
+  digest: string;
+}
+
 export interface Policy {
   id: string;
   intakeUntil: number;
@@ -25,6 +88,7 @@ export interface Policy {
   criteria: Criterion[];
   slots: Record<Category, number>;
   demand: Requirement[];
+  pools: PoolConfig[];
   actors: Actor[];
 }
 
@@ -121,6 +185,7 @@ export interface Deposit {
   storage: string;
   checksum: string;
   grantIds: string[];
+  pool?: string;
   status: 'offered' | 'accepted' | 'blocked' | 'recalled';
   offeredAt: number;
   acceptedAt?: number;
@@ -133,6 +198,7 @@ export interface Announcement {
   decision: string;
   at: number;
   selected: { work: string; version: number; title: string; category: Category }[];
+  prizes: { work: string; version: number; pool: string; position: number; title: string }[];
   digest: string;
 }
 
@@ -167,6 +233,11 @@ export interface Desk {
   decisions: Decision[];
   deposits: Deposit[];
   announcements: Announcement[];
+  pools: PrizePool[];
+  applications: PoolApplication[];
+  verifications: PoolVerification[];
+  placements: Placement[];
+  finals: FinalAward[];
   events: Event[];
   inbox: InboxItem[];
 }
@@ -194,7 +265,10 @@ export function startDesk(policy: Policy): Desk {
   return {
     policy, revision: 0, now: 0, serial: 0,
     works: [], concerns: [], panels: [], ballots: [], grants: [], decisions: [], deposits: [],
-    announcements: [], events: [], inbox: [],
+    announcements: [], pools: policy.pools.map(pool => ({ ...pool, status: 'open' as const,
+      openedAt: 0, demand: pool.demand.map(row => ({ ...row })) })),
+    applications: [], verifications: [], placements: [], finals: [],
+    events: [], inbox: [],
   };
 }
 
@@ -231,5 +305,17 @@ export function notify(state: Desk, to: string, type: string, ref: string) {
 export function award(state: Desk, id: string) {
   const value = state.decisions.find(row => row.id === id);
   rule(value, 'missing-decision', '找不到该评选决议', 404);
+  return value;
+}
+
+export function pool(state: Desk, name: string) {
+  const value = state.pools.find(row => row.id === name);
+  rule(value, 'missing-pool', '找不到该专题奖池', 404);
+  return value;
+}
+
+export function frozenDecision(state: Desk) {
+  const value = state.decisions[0];
+  rule(value, 'decision-missing', '尚未冻结评选结果', 409);
   return value;
 }

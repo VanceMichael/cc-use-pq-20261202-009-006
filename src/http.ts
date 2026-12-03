@@ -9,6 +9,7 @@ import { decisionDiagnostics, manuscriptAudit } from './analysis.js';
 import { concernBoard, concernView } from './incidents.js';
 import { compareUse } from './authorizations.js';
 import { previewAllocation } from './allocation.js';
+import { poolBoard, previewAwards } from './pools.js';
 import { custodyManifest, publicationCheck } from './manifest.js';
 import { panelAudit, workload, rightsAudit } from './audit.js';
 import { custodyView, proof, verifyPackage } from './transfer.js';
@@ -87,7 +88,7 @@ function range(query: URLSearchParams, end: number) {
 
 const endpoints: Record<string,number[]> = {
   reviews: [1,2], works: [2,3], editors: [2], decisions: [1,2,3],
-  deposits: [1,2,3], inbox: [1], announcements: [2],
+  deposits: [1,2,3], inbox: [1], announcements: [2], pools: [1],
 };
 
 async function handle(store: Store, request: IncomingMessage, response: ServerResponse) {
@@ -121,6 +122,14 @@ async function handle(store: Store, request: IncomingMessage, response: ServerRe
     send(response,200,compareUse(store.snapshot(),by,raw));
     return;
   }
+  if (parts.length === 2 && resource === 'pools' && name === 'preview') {
+    method(request,response,'POST');
+    parameters(search);
+    const by=id(request.headers['x-desk-actor'],'x-desk-actor');
+    const raw=object(await body(request),'award preview');
+    send(response,200,previewAwards(store.snapshot(),by,raw));
+    return;
+  }
   if (parts.length === 1 && resource === 'commands') {
     method(request, response, 'POST');
     parameters(search);
@@ -138,6 +147,12 @@ async function handle(store: Store, request: IncomingMessage, response: ServerRe
   if (resource === 'announcements') {
     parameters(search);
     send(response, 200, publicNotice(state, id(name, 'announcement')));
+    return;
+  }
+  if (resource === 'pools') {
+    parameters(search);
+    rule(parts.length === 1 && !name, 'missing-resource', '没有这个接口', 404);
+    send(response, 200, poolBoard(state, id(request.headers['x-desk-actor'], 'x-desk-actor')));
     return;
   }
   const by = id(request.headers['x-desk-actor'], 'x-desk-actor');
